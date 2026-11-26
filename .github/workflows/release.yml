@@ -1,0 +1,106 @@
+name: Release Extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_version:
+        description: Exact X.Y.Z version to publish
+        required: true
+        type: string
+      sign_firefox:
+        description: Sign the Firefox XPI with AMO secrets
+        required: true
+        default: true
+        type: boolean
+      create_github_release:
+        description: Create or update the GitHub Release and tag
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify version
+        id: meta
+        env:
+          EXPECTED: ${{ inputs.confirm_version }}
+        run: |
+          ACTUAL=$(node -p "require('./package.json').version")
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "package.json version ($ACTUAL) does not match confirmed version ($EXPECTED)" >&2
+            exit 1
+          fi
+          echo "version=$ACTUAL" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - run: npm run lint
+      - run: npm run check:shared
+      - run: npm test
+      - run: npm run build
+      - run: npx web-ext lint --source-dir dist/extensions-stage/firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-release-${{ github.run_id }}
+          retention-days: 14
+          path: |
+            dist/js-eyes-chrome-v*.zip
+            dist/extensions-stage/firefox/**
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:chrome
+      - name: Sign Firefox extension
+        if: inputs.sign_firefox
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: npm run build:firefox
+      - name: Create or update GitHub Release
+        if: inputs.create_github_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ needs.verify.outputs.version }}
+          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          assets=(dist/js-eyes-chrome-v*.zip)
+          if [ "${{ inputs.sign_firefox }}" = "true" ]; then
+            assets+=(dist/js-eyes-firefox-v*.xpi)
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --target "$RELEASE_SHA" \
+              --title "JS Eyes Extension $RELEASE_TAG" \
+              --generate-notes
+          fi

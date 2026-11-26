@@ -1,0 +1,33 @@
+{
+  "name": "js-eyes-extension",
+  "version": "2.12.0",
+  "private": true,
+  "description": "Chrome (MV3) and Firefox (MV2) browser extensions for JS Eyes",
+  "scripts": {
+    "sync:shared": "node scripts/check-shared.js --write",
+    "check:shared": "node scripts/check-shared.js",
+    "build": "node scripts/build.js all --no-sign",
+    "build:chrome": "node scripts/build.js chrome",
+    "build:firefox": "node scripts/build.js firefox",
+    "build:firefox:dev": "node scripts/build.js firefox --no-sign",
+    "bump": "node scripts/build.js bump",
+    "lint": "eslint shared chrome firefox scripts test",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/imjszhang/js-eyes-extension.git"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@js-eyes/client-sdk": "^2.12.0",
+    "archiver": "^8.0.0",
+    "eslint": "^10.10.0",
+    "globals": "^17.7.0",
+    "web-ext": "^10.8.0"
+  }
+}
