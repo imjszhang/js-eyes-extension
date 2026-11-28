@@ -1,6 +1,6 @@
 {
   "name": "js-eyes-extension",
-  "version": "2.12.0",
+  "version": "2.12.1",
   "private": true,
   "description": "Chrome (MV3) and Firefox (MV2) browser extensions for JS Eyes",
   "scripts": {

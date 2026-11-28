@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Browser Extension for DeepSeek Cowork - Provides browser automation capabilities for DeepSeek Cowork",
+    "message": "JS Eyes browser extension providing local-first browser automation for AI agents.",
     "description": "Extension description"
   },
 
