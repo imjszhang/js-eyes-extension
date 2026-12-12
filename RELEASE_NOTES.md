@@ -1,5 +1,11 @@
 # Release Notes
 
+## v2.13.0
+
+- Support open Shadow DOM traversal and HTML serialization (`get_html`, `click`, `scroll`, `wheel`) via the self-contained `@js-eyes/client-sdk@^2.13.0` `page-interact-core` runtime.
+- Route Chrome (`chrome.scripting.executeScript`) and Firefox (`browser.tabs.executeScript`) `handleGetHtml` and `handleGetHtmlRequest` handlers through `JSEyesPageInteractCore.getOuterHtmlInPage`.
+- Enable automated GitHub Release and Firefox AMO signing on `main` version bumps or `v*` tag pushes.
+
 ## v2.12.1
 
 - Replace the legacy DeepSeek Cowork description with JS Eyes branding in the English and Simplified Chinese locales for Chrome / Edge and Firefox.
