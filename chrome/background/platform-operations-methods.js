@@ -99,7 +99,8 @@ async handleGetHtml(message) {
       const results = await this.withTimeout(
         chrome.scripting.executeScript({
           target: { tabId: parseInt(tabId) },
-          func: () => document.documentElement.outerHTML
+          func: (globalThis.JSEyesPageInteractCore && globalThis.JSEyesPageInteractCore.getOuterHtmlInPage)
+            || (() => (document.documentElement ? document.documentElement.outerHTML : ''))
         }),
         timeout,
         '获取HTML超时'

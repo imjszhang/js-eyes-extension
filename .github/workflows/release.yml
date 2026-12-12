@@ -1,6 +1,11 @@
 name: Release Extension
 
 on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       confirm_version:
@@ -26,7 +31,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.resolve.outputs.should_release }}
+      confirm_version: ${{ steps.resolve.outputs.confirm_version }}
+      sign_firefox: ${{ steps.resolve.outputs.sign_firefox }}
+      create_github_release: ${{ steps.resolve.outputs.create_github_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve release trigger
+        id: resolve
+        env:
+          INPUT_CONFIRM_VERSION: ${{ inputs.confirm_version }}
+          INPUT_SIGN_FIREFOX: ${{ inputs.sign_firefox }}
+          INPUT_CREATE_GITHUB_RELEASE: ${{ inputs.create_github_release }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "should_release=true"
+              echo "confirm_version=$INPUT_CONFIRM_VERSION"
+              echo "sign_firefox=$INPUT_SIGN_FIREFOX"
+              echo "create_github_release=$INPUT_CREATE_GITHUB_RELEASE"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            {
+              echo "should_release=true"
+              echo "confirm_version=$VERSION"
+              echo "sign_firefox=true"
+              echo "create_github_release=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION="$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "Tag v${VERSION} already exists; skipping automatic release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Detected unreleased version ${VERSION} on main; scheduling automatic release."
+            {
+              echo "should_release=true"
+              echo "confirm_version=$VERSION"
+              echo "sign_firefox=true"
+              echo "create_github_release=true"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: detect
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -41,7 +102,7 @@ jobs:
       - name: Verify version
         id: meta
         env:
-          EXPECTED: ${{ inputs.confirm_version }}
+          EXPECTED: ${{ needs.detect.outputs.confirm_version }}
         run: |
           ACTUAL=$(node -p "require('./package.json').version")
           if [ "$ACTUAL" != "$EXPECTED" ]; then
@@ -64,7 +125,8 @@ jobs:
             dist/extensions-stage/firefox/**
 
   publish:
-    needs: verify
+    needs: [detect, verify]
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     environment: release-production
     permissions:
@@ -80,20 +142,20 @@ jobs:
       - run: npm ci
       - run: npm run build:chrome
       - name: Sign Firefox extension
-        if: inputs.sign_firefox
+        if: needs.detect.outputs.sign_firefox == 'true'
         env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
         run: npm run build:firefox
       - name: Create or update GitHub Release
-        if: inputs.create_github_release
+        if: needs.detect.outputs.create_github_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: v${{ needs.verify.outputs.version }}
           RELEASE_SHA: ${{ needs.verify.outputs.sha }}
         run: |
           assets=(dist/js-eyes-chrome-v*.zip)
-          if [ "${{ inputs.sign_firefox }}" = "true" ]; then
+          if [ "${{ needs.detect.outputs.sign_firefox }}" = "true" ]; then
             assets+=(dist/js-eyes-firefox-v*.xpi)
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

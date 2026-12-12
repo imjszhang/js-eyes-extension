@@ -141,7 +141,8 @@ async handleGetHtmlRequest(payload) {
 
       const results = await chrome.scripting.executeScript({
         target: { tabId: parseInt(tabId) },
-        func: () => document.documentElement.outerHTML
+        func: (globalThis.JSEyesPageInteractCore && globalThis.JSEyesPageInteractCore.getOuterHtmlInPage)
+          || (() => (document.documentElement ? document.documentElement.outerHTML : ''))
       });
 
       return {

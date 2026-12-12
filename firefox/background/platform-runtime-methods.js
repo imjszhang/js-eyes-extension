@@ -142,7 +142,9 @@ async handleGetHtmlRequest(payload) {
       }
 
       const results = await browser.tabs.executeScript(parseInt(tabId), {
-        code: 'document.documentElement.outerHTML'
+        code: (globalThis.JSEyesPageInteractCore && typeof globalThis.JSEyesPageInteractCore.getOuterHtmlInPage === 'function')
+          ? `(${globalThis.JSEyesPageInteractCore.getOuterHtmlInPage.toString()})()`
+          : 'document.documentElement ? document.documentElement.outerHTML : ""'
       });
 
       return {
