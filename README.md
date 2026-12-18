@@ -27,6 +27,12 @@ Load unpacked extensions from the staged directories:
 - **Chrome / Edge**: `chrome://extensions/` → Developer mode → Load unpacked → `dist/extensions-stage/chrome`
 - **Firefox**: `about:debugging` → This Firefox → Load Temporary Add-on → `dist/extensions-stage/firefox/manifest.json`
 
+## Testing page interactions
+
+Browser script injection does not preserve a background function's closure. The extension loads its packaged page interaction core into the isolated document context on first use. Page operations share element references until navigation. A failed action is never automatically replayed.
+
+Run `node --test test/page-interact-isolation.test.js` to exercise Firefox and Chrome injection in separate script contexts. For a browser check, open a local fixture in a temporary profile, call `get_page_state`, wait for a button by reference, click it, and verify the second state reflects that change. Check `extract_page` on the same tab before closing the fixture.
+
 ## Release
 
 ```bash

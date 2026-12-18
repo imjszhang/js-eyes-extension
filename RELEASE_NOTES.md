@@ -1,5 +1,10 @@
 # Release Notes
 
+## v2.13.1
+
+- Fix page state reads and element references across isolated browser script executions, including waits and clicks.
+- Keep network capture helpers available when injected into a page.
+
 ## v2.13.0
 
 - Support open Shadow DOM traversal and HTML serialization (`get_html`, `click`, `scroll`, `wheel`) via the self-contained `@js-eyes/client-sdk@^2.13.0` `page-interact-core` runtime.

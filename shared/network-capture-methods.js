@@ -262,7 +262,7 @@ function createMethods(api) {
     },
   };
 }
-const exported = {createMethods,CaptureEngine,validateOptions,patternMatches};
+const exported = {createMethods,CaptureEngine,validateOptions,patternMatches,samplePage};
 if (typeof module !== 'undefined' && module.exports) module.exports = exported;
 globalThis.JSEyesNetworkCaptureMethods = exported;
 })();

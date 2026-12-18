@@ -16,11 +16,7 @@ function hostFromUrl(url) {
   try { return new URL(url).hostname || ''; } catch { return ''; }
 }
 
-function basenameOf(filePath) {
-  const raw = String(filePath || '');
-  const parts = raw.split(/[/\\]/);
-  return parts[parts.length - 1] || '';
-}
+const basenameOf = filePath => String(filePath || '').split(/[/\\]/).pop();
 
 function sanitizeDownload(item) {
   return {
@@ -33,46 +29,69 @@ function sanitizeDownload(item) {
   };
 }
 
+// Browser injection serializes the function without its closure. Use the
+// packaged core in the extension's isolated world so helpers and references
+// share the same document, including across calls to different operations.
+async function invokeInDocument(name, args) {
+  const core = globalThis.JSEyesPageInteractCore;
+  if (!core) return { missingCore: true };
+  if (!Object.prototype.hasOwnProperty.call(core, name) || typeof core[name] !== 'function') {
+    throw new Error('Unknown page operation');
+  }
+  return { value: await core[name](...args) };
+}
+
 function createMethods(extensionApi) {
   if (!extensionApi) throw new TypeError('extensionApi is required');
   const core = resolveInteractCore();
+  const loading = new Map();
+  const file = 'background/page-interact-core.js';
   return {
 async _runPageInteract(tabId, func, args) {
-    const parsedTabId = parseInt(tabId, 10);
-    if (extensionApi.scripting && typeof extensionApi.scripting.executeScript === 'function') {
-      const results = await extensionApi.scripting.executeScript({
-        target: { tabId: parsedTabId },
-        func,
-        args,
-      });
-      return results && results[0] ? results[0].result : null;
+    const id = parseInt(tabId, 10);
+    const name = Object.keys(core).find(key => core[key] === func);
+    // These two packaged helpers are intentionally self-contained.
+    const standalone = func === globalThis.JSEyesPageExtract?.extractPageContent
+      || func === globalThis.JSEyesNetworkCaptureMethods?.samplePage;
+    if (typeof func !== 'function' || (!name && !standalone)) throw new Error('Unknown page operation');
+    const operation = standalone ? func : invokeInDocument;
+    const callArgs = standalone ? args : [name, args];
+    const run = async (load) => {
+      if (typeof extensionApi.scripting?.executeScript === 'function') {
+        const [item] = await extensionApi.scripting.executeScript({
+          target: { tabId: id },
+          ...(load ? { files: [file] } : { func: operation, args: callArgs }),
+        });
+        if (item?.error) throw new Error(item.error.message || 'Page operation failed');
+        return item?.result;
+      }
+      if (typeof extensionApi.tabs?.executeScript === 'function') {
+        const [value] = await extensionApi.tabs.executeScript(id, load ? { file: '/' + file } : {
+          code: `(${operation.toString()}).apply(null, ${JSON.stringify(callArgs)})`,
+        });
+        return value;
+      }
+      throw new Error('Browser scripting API is unavailable');
+    };
+    let result = await run(false);
+    if (standalone) return result;
+    // Only a confirmed missing core is safe to retry. Never repeat an
+    // operation after a transport failure or an exception in the document.
+    if (result?.missingCore) {
+      if (!loading.has(id)) loading.set(id, run(true).finally(() => loading.delete(id)));
+      await loading.get(id);
+      result = await run(false);
     }
-    if (extensionApi.tabs && typeof extensionApi.tabs.executeScript === 'function') {
-      const results = await extensionApi.tabs.executeScript(parsedTabId, {
-        code: `(${func.toString()}).apply(null, ${JSON.stringify(args)})`,
-      });
-      return Array.isArray(results) ? results[0] : null;
-    }
-    throw new Error('Browser scripting API is unavailable');
+    if (!result || result.missingCore) throw new Error('Page context changed during injection');
+    return result.value;
   },
 
 _complete(type, tabId, requestId, result) {
-    this.sendMessage({
-      type,
-      tabId,
-      result,
-      requestId,
-      timestamp: new Date().toISOString(),
-    });
+    this.sendMessage({ type, tabId, result, requestId, timestamp: new Date().toISOString() });
   },
 
 _fail(requestId, error, fallbackCode) {
-    this.sendMessage({
-      type: 'error',
-      message: error.message,
-      requestId,
-      code: error.code || fallbackCode,
-    });
+    this.sendMessage({ type: 'error', message: error.message, requestId, code: error.code || fallbackCode });
   },
 
 async handleClick(message) {
