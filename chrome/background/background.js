@@ -166,24 +166,13 @@ Object.assign(
   globalThis.JSEyesSharedBrowserControl.createMethods(chrome),
 );
 
-// 初始化扩展
-let browserControl = null;
-
-// Service Worker 启动时初始化
-chrome.runtime.onStartup.addListener(() => {
-  console.log('Service Worker 启动');
-  browserControl = new BrowserControl();
-});
-
-// 扩展安装或更新时初始化
-chrome.runtime.onInstalled.addListener(() => {
-  console.log('扩展已安装/更新');
-  if (!browserControl) {
-    browserControl = new BrowserControl();
-  }
-});
-
-// 确保在 Service Worker 激活时也初始化
-if (!browserControl) {
-  browserControl = new BrowserControl();
+// 同一个 Service Worker 加载后还可能收到启动或安装事件。
+// 复用正在初始化的实例，避免旧连接的消息监听器抢先回答弹窗。
+let browserControl;
+function ensureBrowserControl() {
+  browserControl ??= new BrowserControl();
 }
+
+chrome.runtime.onStartup.addListener(ensureBrowserControl);
+chrome.runtime.onInstalled.addListener(ensureBrowserControl);
+ensureBrowserControl();

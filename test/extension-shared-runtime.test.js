@@ -316,6 +316,54 @@ describe('extension shared runtime contract', () => {
     }
   });
 
+  it('keeps one Chrome connection and popup responder per worker across startup and updates', async () => {
+    function event() {
+      const listeners = [];
+      return {
+        addListener(fn) { listeners.push(fn); },
+        fire(...args) { for (const fn of listeners) fn(...args); },
+      };
+    }
+    const runtime = { onStartup: event(), onInstalled: event(), onMessage: event() };
+    const connections = [];
+    const noop = () => {};
+    const stub = { createMethods: () => ({}) };
+    const context = vm.createContext({
+      console: { log: noop },
+      chrome: { runtime, storage: { local: { remove: noop } } },
+      EXTENSION_CONFIG: {}, ExtensionUtils: {}, JSEyesChromeUserScriptExecutor: {},
+      JSEyesPlatformConnectionMethods: stub, JSEyesPlatformServerMethods: stub,
+      JSEyesPlatformOperationsMethods: stub, JSEyesPlatformTabsMethods: stub,
+      JSEyesSharedBrowserControl: {
+        createMethods: () => ({
+          loadSettings: noop, trySyncFromNativeHost: noop, discoverServer: noop,
+          initStabilityTools: noop, setupTabListeners: noop, startTabDataSync: noop,
+          startCleanupTask: noop,
+          connect() {
+            // The server retires any previous connection for this instance.
+            if (connections.length) connections.at(-1).isConnected = false;
+            connections.push(this);
+            this.isConnected = true;
+          },
+        }),
+      },
+    });
+    // Exercise the real worker entrypoint and popup listener without opening sockets.
+    vm.runInContext(read('chrome/background/platform-runtime-methods.js'), context);
+    const entry = read('chrome/background/background.js').replace(/^import .*;$/gm, '');
+    vm.runInContext(entry, context);
+    runtime.onStartup.fire(); // May arrive while settings are still loading.
+    await new Promise(setImmediate);
+    assert.equal(connections.length, 1);
+    runtime.onInstalled.fire({ reason: 'update' });
+    runtime.onStartup.fire();
+    await new Promise(setImmediate);
+    const replies = [];
+    runtime.onMessage.fire({ type: 'get_connection_status' }, {}, status => replies.push(status.isConnected));
+    assert.deepEqual(replies, [true]);
+    assert.equal(connections.length, 1);
+  });
+
   it('defines the browser action and sensitive-action contract once', () => {
     assert.equal(new Set(config.SECURITY.allowedActions).size, config.SECURITY.allowedActions.length);
     assert.ok(config.SECURITY.allowedActions.includes('capture_screenshot'));
