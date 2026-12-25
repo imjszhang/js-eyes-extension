@@ -1,5 +1,9 @@
 # Release Notes
 
+## v2.13.2
+
+- Fix the Chrome popup showing a disconnected status after startup by reusing one connection and message listener per service worker.
+
 ## v2.13.1
 
 - Fix page state reads and element references across isolated browser script executions, including waits and clicks.
